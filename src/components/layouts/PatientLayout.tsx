@@ -17,7 +17,6 @@ const PatientLayout = () => {
   const navItems = [
     { path: '/patient/home', label: 'Dosh Detection', icon: FileUp },
     { path: '/patient/schedule', label: 'My Schedule', icon: Calendar },
-    { path: '/patient/history', label: 'My History', icon: History },
     { path: '/patient/points', label: 'My Points', icon: Award },
     { path: '/patient/profile', label: 'Profile', icon: User },
     { path: '/patient/doctor', label: 'My Doctor', icon: Stethoscope },

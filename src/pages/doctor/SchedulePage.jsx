@@ -17,9 +17,26 @@ const SchedulePage = () => {
   const [tasks, setTasks] = useState({});
   const [loading, setLoading] = useState(false);
 
+  // 🔘 Food toggle via radios
+  const [isFoodEnabled, setIsFoodEnabled] = useState(false);
+  const [foodItems, setFoodItems] = useState([""]); // at least one field when enabled
+
   const userData = JSON.parse(localStorage.getItem("user") || "{}");
   const token = userData?.token;
   const doctorEmail = userData?.email;
+
+  const handleAddFoodField = () => setFoodItems((prev) => [...prev, ""]);
+  const handleRemoveFoodField = (index) =>
+    setFoodItems((prev) => prev.filter((_, i) => i !== index));
+  const handleFoodChange = (index, value) =>
+    setFoodItems((prev) => prev.map((f, i) => (i === index ? value : f)));
+
+  const handleFoodToggle = (value) => {
+    const enabled = value === "yes";
+    setIsFoodEnabled(enabled);
+    if (enabled && foodItems.length === 0) setFoodItems([""]);
+    if (!enabled) setFoodItems([""]); // reset when turning off
+  };
 
   const handleAddTask = async () => {
     if (!taskName || !time) {
@@ -29,16 +46,24 @@ const SchedulePage = () => {
 
     try {
       setLoading(true);
+
+      const payload = {
+        patientId,
+        doctorEmail,
+        day: selectedDay,
+        taskName,
+        description,
+        time,
+      };
+
+      if (isFoodEnabled) {
+        const cleanFood = foodItems.map((f) => f.trim()).filter((f) => f.length > 0);
+        payload.food = cleanFood;
+      }
+
       const response = await axios.post(
         `${import.meta.env.VITE_BACKEND_URL}/api/doctor/add-task-for-patient`,
-        {
-          patientId,
-          doctorEmail,
-          day: selectedDay,
-          taskName,
-          description,
-          time,
-        },
+        payload,
         {
           headers: {
             "Content-Type": "application/json",
@@ -47,14 +72,26 @@ const SchedulePage = () => {
         }
       );
 
+      console.log("✅ Add-task response:", response.data);
       toast.success(response.data.message || "Task added successfully!");
 
-      // ✅ Update local state for that day
+      // Use backend's authoritative task & scheduleId
+      const addedTask = response.data?.task || {};
+      const scheduleIdFromApi = response.data?.scheduleId;
+
       const newTasks = { ...tasks };
       const updatedTasks = [
         ...(newTasks[selectedDay] || []),
-        { taskName, description, time, day: selectedDay },
-      ].sort((a, b) => a.time.localeCompare(b.time));
+        {
+          taskId: addedTask._id,
+          scheduleId: scheduleIdFromApi,
+          taskName: addedTask.taskName ?? taskName,
+          description: addedTask.description ?? description,
+          time: addedTask.time ?? time,
+          day: selectedDay,
+          food: Array.isArray(addedTask.food) ? addedTask.food : (payload.food || []),
+        },
+      ].sort((a, b) => String(a.time).localeCompare(String(b.time)));
 
       newTasks[selectedDay] = updatedTasks;
       setTasks(newTasks);
@@ -63,9 +100,11 @@ const SchedulePage = () => {
       setTaskName("");
       setDescription("");
       setTime("");
+      setIsFoodEnabled(false);
+      setFoodItems([""]);
     } catch (error) {
       console.error("Add Task Error:", error);
-      toast.error(error.response?.data?.message || "Failed to add task");
+      toast.error(error?.response?.data?.message || "Failed to add task");
     } finally {
       setLoading(false);
     }
@@ -75,9 +114,7 @@ const SchedulePage = () => {
     <div className="space-y-8">
       <div>
         <h1 className="text-3xl font-bold">Manage Schedule</h1>
-        <p className="text-muted-foreground">
-          Create daily task schedules for your patient
-        </p>
+        <p className="text-muted-foreground">Create daily task schedules for your patient</p>
       </div>
 
       {/* ✅ Day Selector */}
@@ -86,15 +123,11 @@ const SchedulePage = () => {
           <Card
             key={day}
             className={`cursor-pointer transition-all hover:shadow-md border-2 ${
-              selectedDay === day
-                ? "border-primary bg-primary/10"
-                : "border-muted"
+              selectedDay === day ? "border-primary bg-primary/10" : "border-muted"
             }`}
             onClick={() => setSelectedDay(day)}
           >
-            <CardContent className="text-center py-3 font-medium">
-              {day}
-            </CardContent>
+            <CardContent className="text-center py-3 font-medium">{day}</CardContent>
           </Card>
         ))}
       </div>
@@ -120,9 +153,63 @@ const SchedulePage = () => {
           onChange={(e) => setDescription(e.target.value)}
         />
 
-        <Button onClick={handleAddTask} disabled={loading}>
-          {loading ? "Adding..." : "Add Task"}
-        </Button>
+        {/* 🔘 Food radio beside Add Task */}
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div className="flex items-center gap-6">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-medium">Food</span>
+              <label className="flex items-center gap-1 cursor-pointer">
+                <input
+                  type="radio"
+                  name="foodToggle"
+                  value="no"
+                  checked={!isFoodEnabled}
+                  onChange={() => handleFoodToggle("no")}
+                />
+                <span className="text-sm">No</span>
+              </label>
+              <label className="flex items-center gap-1 cursor-pointer">
+                <input
+                  type="radio"
+                  name="foodToggle"
+                  value="yes"
+                  checked={isFoodEnabled}
+                  onChange={() => handleFoodToggle("yes")}
+                />
+                <span className="text-sm">Yes</span>
+              </label>
+            </div>
+          </div>
+
+          <Button onClick={handleAddTask} disabled={loading}>
+            {loading ? "Adding..." : "Add Task"}
+          </Button>
+        </div>
+
+        {/* 🍽️ Dynamic Food inputs */}
+        {isFoodEnabled && (
+          <div className="space-y-2">
+            {foodItems.map((item, idx) => (
+              <div key={idx} className="flex items-center gap-2">
+                <Input
+                  placeholder={`Food ${idx + 1}`}
+                  value={item}
+                  onChange={(e) => handleFoodChange(idx, e.target.value)}
+                />
+                {foodItems.length > 1 && (
+                  <Button type="button" variant="outline" onClick={() => handleRemoveFoodField(idx)}>
+                    −
+                  </Button>
+                )}
+                {idx === foodItems.length - 1 && (
+                  <Button type="button" variant="outline" onClick={handleAddFoodField}>
+                    +
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
 
       {/* ✅ Display tasks for selected day */}
@@ -135,19 +222,17 @@ const SchedulePage = () => {
             <p className="text-muted-foreground">No tasks for this day yet.</p>
           ) : (
             tasks[selectedDay].map((task, idx) => (
-              <div
-                key={idx}
-                className="border rounded-lg p-3 flex justify-between items-start"
-              >
-                <div>
+              <div key={idx} className="border rounded-lg p-3 flex justify-between items-start gap-4">
+                <div className="space-y-1">
                   <p className="font-medium">{task.taskName}</p>
                   {task.description && (
                     <p className="text-sm text-muted-foreground">{task.description}</p>
                   )}
+                  {Array.isArray(task.food) && task.food.length > 0 && (
+                    <p className="text-xs text-muted-foreground">Food: {task.food.join(", ")}</p>
+                  )}
                 </div>
-                <span className="text-sm font-semibold text-muted-foreground">
-                  {task.time}
-                </span>
+                <span className="text-sm font-semibold text-muted-foreground">{task.time}</span>
               </div>
             ))
           )}
